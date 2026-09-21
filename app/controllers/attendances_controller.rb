@@ -3,6 +3,7 @@
 # Handles attendance-related actions such as checking in to events.
 class AttendancesController < ApplicationController
   before_action :set_event
+  before_action :authenticate_admin!, only: :export
 
   # Creates an attendance record for the current user if the conditions are met.
   def create
@@ -13,6 +14,14 @@ class AttendancesController < ApplicationController
     end
   end
 
+  # GET /events/:event_id/attendances/export.csv - who signed in to this event.
+  def export
+    attendances = @event.attendances.includes(:user).sort_by { |attendance| attendance.user.full_name.to_s.downcase }
+    send_data Attendance.to_csv(attendances, @event),
+              filename: "#{@event.name.parameterize}-signins-#{@event.start_time.to_date.iso8601}.csv",
+              type: 'text/csv', disposition: 'attachment'
+  end
+
   private
 
   # Finds and sets the event instance variable based on the provided event ID.
@@ -20,9 +29,10 @@ class AttendancesController < ApplicationController
     @event = Event.find(params[:event_id])
   end
 
-  # Validates the passcode and ensures the event is happening today.
+  # Validates the passcode and ensures the event is happening today. Admins can check
+  # in without a passcode.
   def valid_attendance?
-    valid_passcode?(params[:passcode]) && event_happening_today?
+    (admin_user? || valid_passcode?(params[:passcode])) && event_happening_today?
   end
 
   # Checks if the entered passcode matches the event's passcode.
@@ -30,9 +40,17 @@ class AttendancesController < ApplicationController
     entered_passcode == @event.passcode
   end
 
-  # Checks if the event is happening on the current date.
+  # Checks if the current user is an admin.
+  def admin_user?
+    current_user&.role == 'admin'
+  end
+
+  # Checks if the event is happening on the current date. end_time is optional -
+  # an event with no end_time is treated as having no defined upper bound.
   def event_happening_today?
-    @event.start_time.to_date <= Date.current && @event.end_time.to_date >= Date.current
+    return false if @event.start_time.to_date > Date.current
+
+    @event.end_time.blank? || @event.end_time.to_date >= Date.current
   end
 
   # Handles the logic for creating or updating an attendance record.
