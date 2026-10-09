@@ -4,13 +4,10 @@
 Rails.application.routes.draw do
   # Event routes
   resources :events do
-    member do
-      get 'archive'
-      get 'unarchive'
+    resources :attendances, only: [:create] do
+      collection do
+        get :export
+      end
     end
-    collection do
-      get 'archived'
-    end
-    resources :attendances, only: [:create]
   end
 end
